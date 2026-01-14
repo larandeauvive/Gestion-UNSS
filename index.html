@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AS Rosa Parks - Gestion Intelligente</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "react": "https://esm.sh/react@18.2.0",
+      "react-dom": "https://esm.sh/react-dom@18.2.0",
+      "react-dom/client": "https://esm.sh/react-dom@18.2.0/client"
+    }
+  }
+  </script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <div id="root"></div>
+
+  <script type="module">
+    import React, { useState, useEffect, useMemo } from 'react';
+    import ReactDOM from 'react-dom/client';
+
+    const safeStr = (val) => (val === null || val === undefined) ? '' : String(val).trim();
+
+    const App = () => {
+      const [students, setStudents] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [searchTerm, setSearchTerm] = useState('');
+      const [selectedClass, setSelectedClass] = useState('');
+      
+      // On stocke maintenant les IDENTIFIANTS uniques (Nom+Prénom ou Licence)
+      const [selectedIds, setSelectedIds] = useState(new Set());
+      const [isModalOpen, setIsModalOpen] = useState(false);
+
+      const allColumns = [
+        { key: 'nom', label: 'Nom' }, { key: 'prenom', label: 'Prénom' }, { key: 'classe', label: 'Classe' },
+        { key: 'licence', label: 'N° Licence' }, { key: 'paye', label: 'Payé' }, { key: 'montant', label: 'Montant' },
+        { key: 'mode', label: 'Paiement' }, { key: 'parent', label: 'Auto. Parent' },
+        { key: 'image', label: 'Droit Image' }, { key: 'tshirt', label: 'T-shirt' }, { key: 'taille', label: 'Taille' }
+      ];
+
+      const [selectedColumns, setSelectedColumns] = useState(['nom', 'prenom', 'classe', 'paye', 'montant']);
+
+      useEffect(() => {
+        const loadData = async () => {
+          try {
+            const sheetUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRr0ZrIyv9ug3eRGj0iTrbJj9J0rBuJy5UiPkAvF0W_8-mKx8eU33gjc3FXzbxWmIh1iiqTR5yaRCga/pub?output=csv';
+            const proxyUrl = 'https://corsproxy.io/?' + encodeURIComponent(sheetUrl);
+            const response = await fetch(proxyUrl);
+            const text = await response.text();
+            
+            const lines = text.split(/\r?\n/);
+            const formatted = lines.slice(1).map(line => {
+              const cols = line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(v => v.replace(/^"|"$/g, '').trim());
+              if (cols.length < 2) return null;
+              
+              // On crée un ID unique pour chaque élève
+              const id = `${safeStr(cols[0])}-${safeStr(cols[1])}-${safeStr(cols[3])}`;
+              
+              return {
+                id,
+                nom: safeStr(cols[0]).toUpperCase(),
+                prenom: safeStr(cols[1]),
+                classe: safeStr(cols[2]),
+                licence: safeStr(cols[3]),
+                paye: safeStr(cols[4] || 'NON').toUpperCase(),
+                montant: safeStr(cols[5]),
+                mode: safeStr(cols[6]),
+                parent: safeStr(cols[7]),
+                image: safeStr(cols[8]),
+                tshirt: safeStr(cols[9]),
+                taille: safeStr(cols[10])
+              };
+            }).filter(Boolean);
+
+            setStudents(formatted.sort((a,b) => a.nom.localeCompare(b.nom)));
+            setLoading(false);
+          } catch (err) {
+            setLoading(false);
+          }
+        };
+        loadData();
+      }, []);
+
+      const filtered = useMemo(() => students.filter(s => 
+        (s.nom + s.prenom).toLowerCase().includes(searchTerm.toLowerCase()) &&
+        (!selectedClass || s.classe === selectedClass)
+      ), [students, searchTerm, selectedClass]);
+
+      // Liste des élèves réellement sélectionnés (pour l'affichage en haut)
+      const selectedStudentsList = useMemo(() => 
+        students.filter(s => selectedIds.has(s.id)),
+      [students, selectedIds]);
+
+      const toggleStudent = (id) => {
+        const next = new Set(selectedIds);
+        next.has(id) ? next.delete(id) : next.add(id);
+        setSelectedIds(next);
+      };
+
+      const handlePrint = () => {
+        const win = window.open('', '_blank');
+        win.document.write(`<html><head><style>table{width:100%;border-collapse:collapse;} th,td{border:1px solid #ddd;padding:8px;text-align:left;}</style></head><body>
+          <h2>Liste AS</h2><table><thead><tr>${allColumns.filter(c => selectedColumns.includes(c.key)).map(c => `<th>${c.label}</th>`).join('')}</tr></thead>
+          <tbody>${selectedStudentsList.map(s => `<tr>${allColumns.filter(c => selectedColumns.includes(c.key)).map(c => `<td>${s[c.key]}</td>`).join('')}</tr>`).join('')}</tbody>
+          </table></body></html>`);
+        win.document.close(); win.print();
+      };
+
+      if (loading) return React.createElement('div', { className: 'h-screen flex items-center justify-center font-black text-indigo-600' }, 'CHARGEMENT...');
+
+      return React.createElement('div', { className: 'max-w-7xl mx-auto px-4 py-8' },
+        
+        // EN-TÊTE
+        React.createElement('div', { className: 'flex justify-between items-end mb-6' },
+          React.createElement('div', null,
+            React.createElement('h1', { className: 'text-3xl font-black text-indigo-900' }, 'AS ROSA PARKS'),
+            React.createElement('p', { className: 'text-slate-500 font-bold text-xs' }, `BASE DE DONNÉES SYNCHRONISÉE`)
+          ),
+          React.createElement('div', { className: 'flex gap-2' },
+            React.createElement('button', { onClick: () => setIsModalOpen(true), className: 'bg-white border px-4 py-2 rounded-xl font-bold text-sm shadow-sm' }, 'Colonnes'),
+            React.createElement('button', { onClick: handlePrint, disabled: selectedIds.size === 0, className: `px-4 py-2 rounded-xl font-bold text-sm text-white ${selectedIds.size > 0 ? 'bg-indigo-600 shadow-lg' : 'bg-slate-300'}` }, 'Imprimer sélection')
+          )
+        ),
+
+        // ZONE D'ÉPINGLAGE (Rectangle au dessus)
+        selectedIds.size > 0 && React.createElement('div', { className: 'bg-indigo-50 border-2 border-indigo-200 p-4 rounded-2xl mb-6 shadow-sm animate-in fade-in slide-in-from-top-4' },
+          React.createElement('div', { className: 'flex justify-between items-center mb-3' },
+            React.createElement('span', { className: 'text-indigo-900 font-black text-sm uppercase' }, `Épinglés (${selectedIds.size})`),
+            React.createElement('button', { onClick: () => setSelectedIds(new Set()), className: 'text-xs text-indigo-600 font-bold hover:underline' }, 'Tout désélectionner')
+          ),
+          React.createElement('div', { className: 'flex flex-wrap gap-2' },
+            selectedStudentsList.map(s => React.createElement('div', { key: s.id, className: 'bg-white border border-indigo-200 px-3 py-1.5 rounded-full flex items-center gap-2 shadow-sm' },
+              React.createElement('span', { className: 'text-xs font-bold' }, `${s.nom} ${s.prenom}`),
+              React.createElement('button', { onClick: () => toggleStudent(s.id), className: 'text-indigo-400 hover:text-red-500 font-black' }, '×')
+            ))
+          )
+        ),
+
+        // FILTRES
+        React.createElement('div', { className: 'bg-white p-4 rounded-2xl shadow-sm border border-slate-200 mb-6 flex flex-col md:flex-row gap-4' },
+          React.createElement('input', { placeholder: '🔍 Rechercher un nom...', value: searchTerm, onChange: e => setSearchTerm(e.target.value), className: 'flex-1 p-3 border rounded-xl outline-none focus:ring-2 focus:ring-indigo-500' }),
+          React.createElement('select', { value: selectedClass, onChange: e => setSelectedClass(e.target.value), className: 'p-3 border rounded-xl bg-white outline-none font-bold' },
+            React.createElement('option', { value: '' }, 'Toutes les classes'),
+            [...new Set(students.map(s => s.classe))].filter(Boolean).sort().map(c => React.createElement('option', { key: c, value: c }, c))
+          )
+        ),
+
+        // TABLEAU
+        React.createElement('div', { className: 'bg-white rounded-2xl shadow-xl overflow-hidden border border-slate-200' },
+          React.createElement('table', { className: 'w-full text-left' },
+            React.createElement('thead', { className: 'bg-slate-50 text-slate-500 text-[10px] font-black uppercase' },
+              React.createElement('tr', null,
+                React.createElement('th', { className: 'p-4 w-12' }, '✓'),
+                allColumns.filter(c => selectedColumns.includes(c.key)).map(c => React.createElement('th', { key: c.key, className: 'p-4' }, c.label))
+              )
+            ),
+            React.createElement('tbody', { className: 'divide-y divide-slate-100' },
+              filtered.map((s) => React.createElement('tr', { key: s.id, className: `hover:bg-indigo-50/30 transition ${selectedIds.has(s.id) ? 'bg-indigo-50' : ''}` },
+                React.createElement('td', { className: 'p-4' }, 
+                  React.createElement('input', { 
+                    type: 'checkbox', 
+                    checked: selectedIds.has(s.id), 
+                    onChange: () => toggleStudent(s.id),
+                    className: 'w-5 h-5 rounded-md border-slate-300 text-indigo-600'
+                  })
+                ),
+                selectedColumns.includes('nom') && React.createElement('td', { className: 'p-4 font-bold text-slate-800' }, s.nom),
+                selectedColumns.includes('prenom') && React.createElement('td', { className: 'p-4' }, s.prenom),
+                selectedColumns.includes('classe') && React.createElement('td', { className: 'p-4 font-bold text-indigo-600' }, s.classe),
+                selectedColumns.includes('licence') && React.createElement('td', { className: 'p-4 font-mono text-[10px] text-slate-400' }, s.licence),
+                selectedColumns.includes('paye') && React.createElement('td', { className: 'p-4' }, 
+                  React.createElement('span', { className: `px-2 py-1 rounded text-[10px] font-black ${s.paye === 'OUI' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}` }, s.paye)
+                ),
+                ...['montant', 'mode', 'parent', 'image', 'tshirt', 'taille'].map(k => 
+                  selectedColumns.includes(k) && React.createElement('td', { key: k, className: 'p-4 text-sm text-slate-600' }, s[k])
+                )
+              ))
+            )
+          )
+        ),
+
+        // MODALE COLONNES
+        isModalOpen && React.createElement('div', { className: 'fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4' },
+          React.createElement('div', { className: 'bg-white p-6 rounded-2xl max-w-md w-full shadow-2xl' },
+            React.createElement('h2', { className: 'text-xl font-black mb-4' }, 'Affichage'),
+            React.createElement('div', { className: 'grid grid-cols-2 gap-2' },
+              allColumns.map(col => React.createElement('label', { key: col.key, className: 'flex items-center gap-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50' },
+                React.createElement('input', { type: 'checkbox', checked: selectedColumns.includes(col.key), onChange: () => setSelectedColumns(p => p.includes(col.key) ? p.filter(x => x!==col.key) : [...p, col.key]) }),
+                React.createElement('span', { className: 'text-xs font-bold' }, col.label)
+              ))
+            ),
+            React.createElement('button', { onClick: () => setIsModalOpen(false), className: 'mt-6 w-full py-3 bg-indigo-600 text-white rounded-xl font-bold' }, 'Fermer')
+          )
+        )
+      );
+    };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+  </script>
+</body>
+</html>
